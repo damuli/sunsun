@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SUNSUN 的麵包大進擊</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #F0F4F8;
+            font-family: "Varela Round", sans-serif;
+            touch-action: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+
+        /* 背景裝飾：簡約日系風格 */
+        .bg-pattern {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-image: radial-gradient(#dbeafe 2px, transparent 2px);
+            background-size: 30px 30px;
+            opacity: 0.5;
+            z-index: -1;
+        }
+
+        #gameCanvas {
+            background: #fff;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            cursor: none; /* 隱藏滑鼠 */
+            border: 8px solid #fff;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 30px;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 28px;
+            color: #3b82f6;
+            letter-spacing: 2px;
+            text-shadow: 2px 2px 0px #fff;
+        }
+
+        #scoreBoard {
+            font-size: 40px;
+            font-weight: bold;
+            color: #d97706; /* 麵包色 */
+            margin-top: 10px;
+            text-shadow: 2px 2px 0px #fff;
+        }
+
+        /* 遊戲開始與結束畫面 */
+        #overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(5px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            transition: opacity 0.3s;
+        }
+
+        .btn {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 22px;
+            border-radius: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 5px 0 #2563eb;
+            transition: transform 0.1s;
+            margin-top: 20px;
+        }
+
+        .btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 2px 0 #2563eb;
+        }
+
+        .hidden { opacity: 0; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div class="bg-pattern"></div>
+
+    <div id="ui-layer">
+        <h1>PUPPET SUNSUN</h1>
+        <div id="scoreBoard">0 🍞</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="overlay">
+        <h1 style="font-size: 50px; color: #3b82f6; margin-bottom: 10px;">SUNSUN GAME</h1>
+        <p style="color: #666; font-size: 18px;">移動滑鼠幫助 SUNSUN 收集麵包！<br>小心不要淋到雨喔！☔</p>
+        <button class="btn" onclick="startGame()">START</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('scoreBoard');
+        const overlay = document.getElementById('overlay');
+
+        let width, height;
+        let score = 0;
+        let isPlaying = false;
+        let animationId;
+        let items = [];
+        let particles = []; // 麵包屑特效
+        let frameCount = 0;
+        
+        // SUNSUN 角色設定
+        const sunsun = {
+            x: 0,
+            y: 0,
+            radius: 40,
+            tilt: 0, // 用於搖擺動畫
+            armAngle: 0,
+            
+            draw: function() {
+                const x = this.x;
+                const y = this.y;
+                
+                // 計算走路時的搖擺
+                const wobble = Math.sin(frameCount * 0.2) * 5;
+                const armWobble = Math.sin(frameCount * 0.15) * 0.5;
+
+                // 1. 畫黑色手手 (長長的 stick arms)
+                ctx.strokeStyle = '#111';
+                ctx.lineWidth = 6;
+                ctx.lineCap = 'round';
+                
+                // 左手
+                ctx.beginPath();
+                ctx.moveTo(x - 20, y + 10);
+                ctx.quadraticCurveTo(x - 50, y - 20 + wobble, x - 70, y - 40 + (wobble*2));
+                ctx.stroke();
+
+                // 右手
+                ctx.beginPath();
+                ctx.moveTo(x + 20, y + 10);
+                ctx.quadraticCurveTo(x + 50, y - 20 - wobble, x + 70, y - 40 - (wobble*2));
+                ctx.stroke();
+
+                // 2. 畫黑色腳腳
+                ctx.beginPath();
+                ctx.moveTo(x - 15, y + 30);
+                ctx.lineTo(x - 20, y + 60); // 左腳
+                ctx.moveTo(x + 15, y + 30);
+                ctx.lineTo(x + 20, y + 60); // 右腳
+                ctx.stroke();
+
+                // 3. 身體 (毛茸茸效果)
+                // 我們畫一個藍色圓，並在邊緣畫很多小線條模擬毛
+                ctx.fillStyle = '#5DADEC'; // SUNSUN 的招牌藍色
+                ctx.beginPath();
+                ctx.arc(x, y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 毛邊特效
+                ctx.strokeStyle = '#5DADEC';
+                ctx.lineWidth = 2;
+                for(let i = 0; i < 36; i++) {
+                    let angle = (i * 10) * Math.PI / 180;
+                    let len = 5 + Math.random() * 3; // 毛的長度隨機
+                    let sx = x + Math.cos(angle) * this.radius;
+                    let sy = y + Math.sin(angle) * this.radius;
+                    let ex = x + Math.cos(angle) * (this.radius + len);
+                    let ey = y + Math.sin(angle) * (this.radius + len);
+                    ctx.beginPath();
+                    ctx.moveTo(sx, sy);
+                    ctx.lineTo(ex, ey);
+                    ctx.stroke();
+                }
+
+                // 4. 眼睛 (大大的眼白 + 黑眼珠)
+                // 左眼
+                drawEye(x - 12, y - 10, 12, x, y - 50); 
+                // 右眼
+                drawEye(x + 12, y - 10, 12, x, y - 50);
+
+                // 5. 鼻子 (黑色橢圓)
+                ctx.fillStyle = '#111';
+                ctx.beginPath();
+                ctx.ellipse(x, y + 5, 6, 4, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        };
+
+        function drawEye(cx, cy, r, lookAtX, lookAtY) {
+            // 眼白
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#eee'; // 微微的邊框
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // 黑眼珠 (會跟著滑鼠/上方動)
+            let dx = lookAtX - cx;
+            let dy = lookAtY - cy;
+            let angle = Math.atan2(dy, dx);
+            let dist = 3; // 眼珠移動距離
+            
+            // 讓眼珠總是看著上方一點點 (呆萌感)
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(cx + Math.cos(angle)*dist, cy + Math.sin(angle)*dist - 1, 4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // 初始化畫布
+        function resize() {
+            width = window.innerWidth > 600 ? 600 : window.innerWidth - 20;
+            height = window.innerHeight > 800 ? 800 : window.innerHeight - 20;
+            canvas.width = width;
+            canvas.height = height;
+            sunsun.y = height - 100;
+            sunsun.x = width / 2;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // 控制
+        function updatePosition(clientX) {
+            const rect = canvas.getBoundingClientRect();
+            let newX = clientX - rect.left;
+            if (newX < sunsun.radius + 20) newX = sunsun.radius + 20;
+            if (newX > width - sunsun.radius - 20) newX = width - sunsun.radius - 20;
+            sunsun.x += (newX - sunsun.x) * 0.2; // 平滑移動
+        }
+        window.addEventListener('mousemove', e => { if(isPlaying) updatePosition(e.clientX); });
+        window.addEventListener('touchmove', e => { 
+            if(isPlaying) { e.preventDefault(); updatePosition(e.touches[0].clientX); } 
+        }, {passive: false});
+
+        // 物品類別
+        class Item {
+            constructor() {
+                this.radius = 15;
+                this.x = Math.random() * (width - 60) + 30;
+                this.y = -30;
+                this.speed = Math.random() * 3 + 2 + (score * 0.1);
+                // 80% 是麵包，20% 是雨滴
+                this.type = Math.random() > 0.2 ? 'bread' : 'rain';
+                this.breadType = Math.random() > 0.5 ? 'toast' : 'croissant';
+                this.rotation = 0;
+                this.rotSpeed = (Math.random() - 0.5) * 0.1;
+            }
+
+            update() {
+                this.y += this.speed;
+                this.rotation += this.rotSpeed;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+
+                if (this.type === 'rain') {
+                    // 畫雨滴
+                    ctx.fillStyle = '#60A5FA';
+                    ctx.beginPath();
+                    ctx.moveTo(0, -10);
+                    ctx.arc(0, 5, 8, 0, Math.PI);
+                    ctx.lineTo(0, -10);
+                    ctx.fill();
+                } else {
+                    // 畫麵包
+                    if(this.breadType === 'toast') {
+                        // 吐司
+                        ctx.fillStyle = '#FCD34D'; // 內
+                        ctx.fillRect(-12, -12, 24, 24);
+                        ctx.strokeStyle = '#D97706'; // 邊
+                        ctx.lineWidth = 4;
+                        ctx.strokeRect(-12, -12, 24, 24);
+                        // 表情
+                        ctx.fillStyle = '#D97706';
+                        ctx.beginPath(); ctx.arc(0, 2, 2, 0, Math.PI*2); ctx.fill();
+                    } else {
+                        // 牛角
+                        ctx.fillStyle = '#D97706';
+                        ctx.beginPath();
+                        ctx.ellipse(0, 0, 15, 8, 0, 0, Math.PI*2);
+                        ctx.fill();
+                        ctx.fillStyle = '#F59E0B';
+                        ctx.beginPath();
+                        ctx.ellipse(0, 0, 10, 5, 0, 0, Math.PI*2);
+                        ctx.fill();
+                    }
+                }
+                ctx.restore();
+            }
+        }
+
+        // 粒子特效 (吃到麵包時)
+        class Particle {
+            constructor(x, y) {
+                this.x = x; this.y = y;
+                this.vx = (Math.random() - 0.5) * 5;
+                this.vy = (Math.random() - 0.5) * 5;
+                this.life = 1.0;
+                this.color = '#FCD34D';
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= 0.05;
+            }
+            draw() {
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 3, 0, Math.PI*2);
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        function startGame() {
+            score = 0;
+            scoreEl.innerText = `${score} 🍞`;
+            items = [];
+            particles = [];
+            isPlaying = true;
+            overlay.classList.add('hidden');
+            animate();
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            cancelAnimationFrame(animationId);
+            overlay.innerHTML = `
+                <h1 style="color: #ef4444; font-size: 40px;">OH NO!</h1>
+                <p style="font-size: 20px;">SUNSUN 淋濕了... 😭</p>
+                <p style="font-size: 24px; font-weight:bold;">收集了 ${score} 個麵包</p>
+                <button class="btn" onclick="startGame()">TRY AGAIN</button>
+            `;
+            overlay.classList.remove('hidden');
+        }
+
+        function animate() {
+            if (!isPlaying) return;
+            ctx.clearRect(0, 0, width, height);
+            frameCount++;
+
+            // 繪製 SUNSUN
+            sunsun.draw();
+
+            // 生成物品
+            if (frameCount % 40 === 0) items.push(new Item());
+
+            // 更新物品
+            for (let i = items.length - 1; i >= 0; i--) {
+                let item = items[i];
+                item.update();
+                item.draw();
+
+                // 碰撞判定
+                let dist = Math.hypot(sunsun.x - item.x, sunsun.y - 30 - item.y); // 調整碰撞中心
+                if (dist < sunsun.radius + 10) {
+                    if (item.type === 'rain') {
+                        gameOver();
+                        return;
+                    } else {
+                        score++;
+                        scoreEl.innerText = `${score} 🍞`;
+                        // 產生特效
+                        for(let k=0; k<5; k++) particles.push(new Particle(item.x, item.y));
+                        items.splice(i, 1);
+                    }
+                } else if (item.y > height) {
+                    items.splice(i, 1);
+                }
+            }
+
+            // 更新特效
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                particles[i].draw();
+                if(particles[i].life <= 0) particles.splice(i, 1);
+            }
+
+            animationId = requestAnimationFrame(animate);
+        }
+    </script>
+</body>
+</html>
